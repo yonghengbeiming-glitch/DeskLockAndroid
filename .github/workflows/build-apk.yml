@@ -20,49 +20,50 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found"
-            exit 1
-          fi
-          yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract project
         run: |
           ZIP=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
+
           if [ -z "$ZIP" ]; then
             echo "Project ZIP not found"
             exit 1
           fi
+
           mkdir -p source
           unzip -q "$ZIP" -d source
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Find Gradle project
+        run: |
+          PROJECT=$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
+
+          if [ -z "$PROJECT" ]; then
+            echo "Gradle project not found"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
       - name: Build APK
         run: |
-          PROJECT=$(find source -name settings.gradle -o -name settings.gradle.kts | head -n 1)
-          if [ -z "$PROJECT" ]; then
-            echo "Gradle project not found in ZIP"
-            exit 1
-          fi
-          DIR=$(dirname "$PROJECT")
-          if [ -f "$DIR/gradlew" ]; then
-            chmod +x "$DIR/gradlew"
-            "$DIR/gradlew" -p "$DIR" assembleDebug
+          cd "$PROJECT_DIR"
+
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
           else
-            gradle -p "$DIR" assembleDebug
+            gradle assembleDebug
           fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: DeskLock-debug-apk
-          path: source/**/build/outputs/apk/debug/*.apk
+          path: source/**/build/outputs/apk/**/*.apk
           if-no-files-found: error
